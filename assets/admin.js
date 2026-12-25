@@ -728,21 +728,36 @@
     const panel = $('[data-panel="jobs"]');
     panel.innerHTML = `
       <h1 class="admin-title">채용정보</h1>
-      <p class="admin-desc">잡코리아 링크나 카톡 문구를 붙여넣으면 칸이 채워져요. 마감일이 지난 공고는 사이트에서 저절로 내려가요.</p>
+      <p class="admin-desc">공고 링크나 요약으로 칸을 채우고, 복사한 공고 본문을 함께 등록할 수 있어요.</p>
       <div class="panel">
         <div class="panel-head"><h2>공고 추가</h2><p>아래 칸에 붙여넣고 <b>읽기</b>를 누르면 칸이 채워진 편집 상자가 나와요. 확인하고 저장하면 끝이에요.</p></div>
         <div class="add-ways">
-          <div class="add-way"><span class="add-tag">방법 1</span><strong>잡코리아 링크만 붙여넣기</strong><span>기업명·고용형태·경력·학력·지역·마감일을 자동으로 읽어 와요. 여러 줄 가능.</span><code>https://www.jobkorea.co.kr/Recruit/GI_Read/…</code></div>
-          <div class="add-way"><span class="add-tag">방법 2</span><strong>카톡으로 보내던 문구 붙여넣기</strong><span>링크 줄 다음 줄에 / 로 나눠 적은 문구. 순서가 조금 달라도 돼요.</span><code>삼성전자/인사노무/신입/서울/대졸/1210</code></div>
+          <div class="add-way"><span class="add-tag">방법 1</span><strong>공고 상세 링크 붙여넣기</strong><span>잡코리아, 사람인, 인크루트, 링커리어, 자소설닷컴, 고용24. 한 줄에 링크 하나씩 넣으세요. 고용24 링크 읽기는 API 연결이 필요해요.</span><code>https://www.jobkorea.co.kr/Recruit/GI_Read/…</code></div>
+          <div class="add-way"><span class="add-tag">방법 2</span><strong>공고 요약 또는 카톡 문구 붙여넣기</strong><span>공고 하나의 요약을 복사하고 기업명·공고명이 빠졌으면 아래처럼 추가하세요. 링크와 / 로 나눈 카톡 문구도 읽어요.</span><code>기업명: 예시기업<br>공고명: 인사노무<br>경력: 신입</code></div>
         </div>
         <div class="panel-body">
-          <textarea class="job-paste" data-paste rows="5" placeholder="잡코리아 링크 또는 카톡 문구를 붙여넣으세요&#10;https://www.jobkorea.co.kr/Recruit/GI_Read/…&#10;https://www.jobkorea.co.kr/Recruit/GI_Read/…"></textarea>
+          <textarea class="job-paste" data-paste rows="5" aria-label="공고 링크 또는 요약" placeholder="공고 링크, 요약 또는 카톡 문구를 붙여넣으세요"></textarea>
+          <label class="field" style="margin-top:12px"><span>공고 본문 붙여넣기</span>
+            <textarea class="job-paste job-body-paste" data-rich-paste rows="2" placeholder="원본 페이지에서 공고 하나의 본문을 선택해 복사한 뒤 붙여넣으세요"></textarea>
+            <span class="hint">표, 이미지와 링크를 미리 볼 수 있어요. 공개 가능한 부분만 복사하고 편집 양식의 링크 칸에는 주소창의 공고 주소를 따로 넣어 주세요.</span>
+          </label>
           <div class="row" style="margin-top:12px">
             <button class="btn btn-dark" type="button" data-read>${ico("download")}읽기</button>
             <button class="btn btn-secondary" type="button" data-blank>${ico("plus")}직접 입력</button>
           </div>
         </div>
       </div>
+      <details class="panel rec-form-panel">
+        <summary><span><b>고용24 추천 공고</b></span>${ico("chevron-down")}</summary>
+        <div class="panel-body">
+          <form data-work24-search>
+            <label class="field"><span>직무 검색어</span><input type="search" name="keyword" maxlength="60" placeholder="예: 회계 사무" required></label>
+            <button class="btn btn-secondary" type="submit">추천 공고 찾기</button>
+          </form>
+          <p class="hint" data-work24-status role="status"></p>
+          <div data-work24-results></div>
+        </div>
+      </details>
       <div data-drafts></div>
       <details class="panel rec-form-panel">
         <summary><span><b>인재추천 신청서 (구글폼)</b> <span class="hint" data-rf-state></span></span>${ico("chevron-down")}</summary>
@@ -781,23 +796,22 @@
 
     const drafts = $("[data-drafts]", panel);
     const list = $("[data-items]", panel);
-    let rows = [], view = "live", editingId = null;
-    const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
-    const expired = (j) => !j.rolling && j.deadline && new Date(j.deadline + "T00:00:00") < today();
+    let rows = [], view = "live", editingId = null, saving = false;
+    const expired = (j) => !j.rolling && validJobDate(j.deadline) && j.deadline < jobToday();
     const opt = (list, v, blank) => (blank ? `<option value="">${blank}</option>` : "") + list.map((x) => `<option${x === v ? " selected" : ""}>${esc(x)}</option>`).join("");
 
     function card(j) {
       return `<div class="job-edit panel"${j._linkOnly ? " data-autofill" : ""}>
         <div class="panel-body">
           <div class="job-grid">
-            <div class="field span2"><span>링크 <span class="hint">잡코리아 링크면 '링크로 채우기'로 나머지 칸을 읽어 와요</span></span>
+            <div class="field span2"><span>링크 <span class="hint">주소창의 공고 주소를 넣으세요</span></span>
               <div class="link-row"><input type="url" data-k="link" value="${esc(j.link || "")}" placeholder="https://"><button type="button" class="btn btn-secondary btn-sm" data-fill>${ico("download")}링크로 채우기</button></div></div>
             <label class="field"><span>기업명</span><input type="text" data-k="company" value="${esc(j.company || "")}" required></label>
             <label class="field"><span>기업 범주 <span class="hint">모르면 비워 두세요</span></span><select data-k="category">${opt(JOB_CATS, j.category || "", "선택 안 함")}</select></label>
             <label class="field span2"><span>직무</span><input type="text" data-k="role" value="${esc(j.role || "")}" required></label>
             <label class="field span-all"><span>직무 분류 <span class="hint">고용노동부 직업분류로 직접 적어 주세요 · 참여자 화면 상세에 '직무'로 나와요 (비우면 안 보여요)</span></span><input type="text" data-k="duty" list="job-duty" value="${esc(j.duty || "")}" placeholder="예: 경영·사무·금융·보험직 > 인사·노무"></label>
             <label class="field"><span>고용형태</span><select data-k="employment">${opt(JOB_EMPS, j.employment || "정규직")}</select></label>
-            <label class="field"><span>기간 <span class="hint">개월, 계약직·인턴만</span></span><input type="number" min="1" data-k="months" value="${j.months || ""}"></label>
+            <label class="field"><span>기간 <span class="hint">개월, 계약직·인턴만</span></span><input type="number" min="1" data-k="months" value="${esc(j.months || "")}"></label>
             <label class="field"><span>경력</span><input type="text" data-k="career" list="job-career" value="${esc(j.career || "")}"></label>
             <label class="field"><span>학력</span><input type="text" data-k="education" list="job-edu" value="${esc(j.education || "")}"></label>
             <label class="field"><span>지역 <span class="hint">예: 서울, 경기 평택</span></span><input type="text" data-k="region" value="${esc(j.region || "")}"></label>
@@ -810,6 +824,14 @@
               <label class="switch"><input type="checkbox" data-k="recommend"${j.recommend !== false ? " checked" : ""}> 인재추천 가능</label>
             </div>
           </div>
+          <details class="job-body-edit">
+            <summary>공고 본문 미리보기·편집</summary>
+            <label class="field"><span>공고 본문 바꾸기</span>
+              <textarea class="job-paste job-body-paste" data-rich-paste rows="2" placeholder="원본 페이지에서 복사한 공고 본문을 붙여넣으세요"></textarea>
+            </label>
+            <div class="job-rich-body" data-body-preview></div>
+            <button class="btn btn-ghost btn-sm" type="button" data-remove-body hidden>본문 삭제</button>
+          </details>
           <div class="row job-edit-foot">
             <span class="hint" data-src>${esc(j._src || "")}</span>
             <button class="btn btn-ghost btn-sm" type="button" data-drop>${ico("x")}빼기</button>
@@ -825,12 +847,28 @@
       });
       j.months = j.months ? parseInt(j.months, 10) : null;
       j.category = j.category || null;
-      j.deadline = j.rolling ? null : j.deadline || null;
+      j.deadline = !j.rolling && validJobDate(j.deadline) ? j.deadline : null;
       j.area = regionArea(j.region || "");
-      ["link", "career", "education", "region", "etc", "salary", "note", "duty"].forEach((k) => (j[k] = j[k] || null));
+      ["career", "education", "region", "etc", "salary", "note", "duty"].forEach((k) => (j[k] = j[k] || null));
+      const body = $("[data-body-preview]", el);
+      const cleanBody = jobBodyFragment(body.innerHTML, j.link);
+      if (cleanBody || body.dataset.removed === "true") {
+        body.replaceChildren(...(cleanBody ? [cleanBody] : []));
+        j.body_html = cleanBody ? body.innerHTML : null;
+      }
       return j;
     }
+
+    function showJobBody(el, fragment, removed = false) {
+      const preview = $("[data-body-preview]", el);
+      preview.replaceChildren(...(fragment ? [fragment] : []));
+      preview.dataset.removed = String(removed);
+      $("[data-remove-body]", el).hidden = !fragment;
+      if (fragment) $(".job-body-edit", el).open = true;
+    }
+
     function showDrafts(jobs, editing) {
+      if (saving) return toast("공고를 저장하고 있어요.", true);
       editingId = editing || null;
       drafts.innerHTML = jobs.length ? `
         <div class="drafts-head"><h2>${editing ? "공고 수정" : `확인하고 저장하기 <span class="count">${jobs.length}개</span>`}</h2></div>
@@ -839,51 +877,185 @@
           <button class="btn btn-dark" type="button" data-save>${editing ? "수정 저장" : `${jobs.length}개 모두 저장`}</button>
           <button class="btn btn-secondary" type="button" data-cancel-drafts>취소</button>
         </div>` : "";
+      drafts.querySelectorAll(".job-edit").forEach((el, i) => {
+        if (!jobs[i].body_html) return;
+        try {
+          showJobBody(el, jobBodyFragment(jobs[i].body_html, jobs[i].link));
+        } catch (err) {
+          $("[data-src]", el).textContent = err.message;
+        }
+      });
       if (jobs.length) drafts.scrollIntoView({ behavior: "smooth", block: "start" });
       // 링크만 붙여넣은 공고는 하나씩 자동으로 읽어 옴
       (async () => { for (const c of drafts.querySelectorAll(".job-edit[data-autofill]")) await fillFromLink(c, true); })();
     }
 
-    // 잡코리아 링크 → 칸 채우기 (Supabase Edge Function 'fetch-job' 이 대신 읽어 옴)
+    async function requestJob(body) {
+      const fn = window.SITE_CONFIG?.jobFetchFunction || "fetch-job";
+      const { data, error } = await db.functions.invoke(fn, { body });
+      if (!error) return data;
+      const status = error.context?.status;
+      const response = await error.context?.json?.().catch(() => null);
+      if (response?.error) throw new Error(response.error);
+      if (status === 404) throw new Error("채용정보 기능을 찾지 못했어요. Supabase 함수 이름을 확인해 주세요.");
+      if (status === 401) throw new Error("관리자 로그인 상태를 확인해 주세요.");
+      throw new Error("채용정보 기능에 연결하지 못했어요.");
+    }
+
     async function fillFromLink(c, quiet) {
+      if (!c.isConnected) return;
       const btn = c.querySelector("[data-fill]");
-      const link = c.querySelector('[data-k="link"]').value.trim();
-      if (!link) { if (!quiet) toast("링크를 먼저 넣어 주세요.", true); return; }
-      if (!/jobkorea\.co\.kr/.test(link)) { if (!quiet) toast("지금은 잡코리아 링크만 읽을 수 있어요.", true); return; }
+      const field = (k) => c.querySelector('[data-k="' + k + '"]');
+      const link = field("link").value.trim();
+      const source = jobSource(link);
+      const status = c.querySelector("[data-src]");
+      if (!source) {
+        const msg = link ? "지원 사이트의 상세 링크를 넣거나 공고 요약을 붙여넣어 주세요." : "링크를 먼저 넣어 주세요.";
+        status.textContent = msg;
+        if (!quiet) toast(msg, true);
+        return;
+      }
       btn.disabled = true; btn.lastChild.textContent = "읽는 중…";
+      const valueOf = (el) => el.type === "checkbox" ? el.checked : el.value;
+      const previous = new Map([...c.querySelectorAll("[data-k]")].map((el) => [el.dataset.k, valueOf(el)]));
+      const blank = !previous.get("company").trim();
+      const newSource = source !== "잡코리아";
       try {
-        const fn = (window.SITE_CONFIG && window.SITE_CONFIG.jobFetchFunction) || "fetch-job";
-        const { data, error } = await db.functions.invoke(fn, { body: { url: link } });
-        if (error) {
-          // 무엇이 문제인지 그대로 알려 줌
-          let body = {}, status = error.context && error.context.status;
-          try { body = await error.context.json(); } catch (_) {}
-          let msg = body.error || "";
-          if (!msg && (status === 404 || body.code === "NOT_FOUND")) msg = `Supabase에서 '${fn}' 이라는 이름의 기능을 찾지 못했어요. Edge Functions 목록의 이름과 assets/config.js 의 jobFetchFunction 이 같은지 확인해 주세요.`;
-          else if (!msg && status === 401) msg = `Supabase가 로그인 확인에서 막았어요. ${fn} 설정에서 'Enforce JWT Verification(JWT 확인)'을 꺼 주세요.`;
-          else if (!msg && error.name === "FunctionsFetchError") msg = `링크 읽기 기능(${fn})에 연결하지 못했어요. 설정에서 JWT 확인을 껐는지 확인해 주세요.`;
-          throw new Error(msg || `${error.message}${status ? " (" + status + ")" : ""}`);
+        const data = await requestJob({ url: work24PostingLink(link) || link });
+        if (!c.isConnected || field("link").value.trim() !== link) return;
+        const j = newSource ? fromPosting(data) : fromJobkorea(data);
+        const unchanged = (key) => valueOf(field(key)) === previous.get(key);
+        const companyUntouched = unchanged("company");
+        const deadlineUntouched = unchanged("deadline");
+        const employmentUntouched = unchanged("employment");
+        const rollingUntouched = unchanged("rolling");
+        for (const key of ["company", "role", "category", "employment", "months", "career", "education", "region", "etc", "salary"]) {
+          if (!unchanged(key) || j[key] === null || j[key] === undefined || j[key] === "") continue;
+          if (!field(key).value.trim() || (key === "employment" && blank)) field(key).value = j[key];
         }
-        const j = fromJobkorea(data);
-        const blank = !c.querySelector('[data-k="company"]').value.trim();
-        const set = (k, v) => {
-          const el = c.querySelector(`[data-k="${k}"]`);
-          if (!el || v === null || v === undefined || v === "") return;
-          if (el.type === "checkbox") { if (blank) el.checked = !!v; return; }
-          if (blank || !el.value.trim() || k === "deadline") el.value = v;
-        };
-        ["company", "role", "category", "employment", "months", "career", "education", "region", "etc", "deadline"].forEach((k) => set(k, j[k]));
-        if (blank) { set("rolling", j.rolling); set("recommend", j.recommend); }
-        if (j.rolling) { c.querySelector('[data-k="rolling"]').checked = true; c.querySelector('[data-k="deadline"]').disabled = true; }
+        if (deadlineUntouched && rollingUntouched && !previous.get("rolling")) {
+          const canSetDate = !previous.get("deadline") || !newSource;
+          if (canSetDate && (j.deadline || j.rolling)) {
+            field("deadline").value = j.deadline || "";
+            field("rolling").checked = j.rolling;
+          }
+        }
+        if (blank && companyUntouched && employmentUntouched && unchanged("recommend") && field("employment").value === j.employment) {
+          field("recommend").checked = j.recommend;
+        }
+        field("deadline").disabled = field("rolling").checked;
+        if (source === "고용24") field("link").value = work24PostingLink(link);
         c.removeAttribute("data-autofill");
-        c.querySelector("[data-src]").textContent = `잡코리아에서 읽음 · 직무는 공고 제목이라 짧게 다듬어 주세요`;
+        status.textContent = source + "에서 읽었어요. 공고 제목과 비어 있는 항목을 확인해 주세요.";
         if (!quiet) toast("링크에서 읽어 왔어요. 확인하고 저장하세요.");
       } catch (err) {
-        console.error(err);
-        c.querySelector("[data-src]").textContent = "링크를 읽지 못했어요: " + err.message;
+        if (!c.isConnected || field("link").value.trim() !== link) return;
+        status.textContent = "링크를 읽지 못했어요. " + err.message;
         if (!quiet) toast(err.message, true);
       } finally {
         btn.disabled = false; btn.lastChild.textContent = "링크로 채우기";
+      }
+    }
+
+    const search = $("[data-work24-search]", panel);
+    const work24Status = $("[data-work24-status]", panel);
+    const results = $("[data-work24-results]", panel);
+    let suggestions = [];
+    search.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const keyword = search.elements.keyword.value.trim();
+      if (!keyword) { work24Status.textContent = "직무 검색어를 입력해 주세요."; return; }
+      const button = search.querySelector("button");
+      if (button.disabled) return;
+      button.disabled = true;
+      results.replaceChildren();
+      suggestions = [];
+      work24Status.textContent = "고용24 공고를 찾고 있어요…";
+      try {
+        const data = await requestJob({ action: "work24-suggestions", keyword });
+        if (!Array.isArray(data?.suggestions)) throw new Error("고용24 추천을 지원하는 Supabase 함수가 필요해요.");
+        suggestions = data.suggestions.flatMap((j) => {
+          const link = work24PostingLink(j?.link);
+          return link && j.company && j.title ? [{ ...j, link }] : [];
+        });
+        work24Status.textContent = suggestions.length
+          ? "고용24 제공 · 공고를 검토한 뒤 편집 양식에 추가할 수 있어요."
+          : "검색어에 맞는 진행 중 공고가 없어요.";
+        results.innerHTML = suggestions.map((j, index) => {
+          const date = fromPosting(j);
+          const summary = [j.company, j.address, date.rolling ? "채용 시 마감" : date.deadline].filter(Boolean).join(" · ");
+          return `
+            <div class="list-row">
+              <div class="body">
+                <a class="title" href="${esc(j.link)}" target="_blank" rel="noopener noreferrer">${esc(j.title)}</a>
+                <span class="sub">${esc(summary)}</span>
+              </div>
+              <button class="btn btn-secondary btn-sm" type="button" data-suggest="${index}">양식에 추가</button>
+            </div>`;
+        }).join("");
+      } catch (err) {
+        work24Status.textContent = err.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
+    results.addEventListener("click", (e) => {
+      const button = e.target.closest("[data-suggest]");
+      if (!button) return;
+      if (saving) return toast("공고를 저장하고 있어요.", true);
+      const selected = suggestions[Number(button.dataset.suggest)];
+      if (!selected) return;
+      const save = $("[data-save]", drafts);
+      if (save && editingId) return toast("수정 중인 공고를 저장하거나 취소한 뒤 추가해 주세요.", true);
+      const existingLinks = [...drafts.querySelectorAll('[data-k="link"]')].map((el) => work24PostingLink(el.value));
+      if (existingLinks.includes(selected.link)) return toast("이 공고는 이미 편집 양식에 있어요.");
+      const draft = { ...fromPosting(selected), link: selected.link, _src: "고용24 제공 · 저장 전에 확인해 주세요." };
+      if (!save) return showDrafts([draft]);
+      $(".drafts-foot", drafts).insertAdjacentHTML("beforebegin", card(draft));
+      updateDraftCount();
+      drafts.lastElementChild.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+
+    panel.addEventListener("paste", (event) => {
+      if (!event.target.matches("[data-rich-paste]")) return;
+      event.preventDefault();
+      if (saving) return toast("공고를 저장하고 있어요.", true);
+      const cardBeingEdited = event.target.closest(".job-edit");
+      if (!cardBeingEdited && editingId) return toast("수정 중인 양식의 본문 칸에 붙여넣어 주세요.", true);
+      const html = event.clipboardData?.getData("text/html");
+      if (!html) return toast("서식이 있는 본문을 원본 페이지에서 복사해 주세요. 일반 텍스트는 요약 칸에 넣을 수 있어요.", true);
+      const plain = event.clipboardData.getData("text/plain");
+      const parsed = !cardBeingEdited && parseJobSummary(plain);
+      const link = cardBeingEdited ? $('[data-k="link"]', cardBeingEdited).value : parsed?.link;
+      let fragment;
+      try { fragment = jobBodyFragment(html, link); }
+      catch (err) { return toast(err.message, true); }
+      if (!fragment) return toast("표시할 수 있는 본문이 없어요. 원본 페이지에서 다른 부분을 복사해 주세요.", true);
+
+      if (cardBeingEdited) {
+        showJobBody(cardBeingEdited, fragment);
+        return;
+      }
+      const draft = parsed || { employment: "기타", recommend: false };
+      if (!$("[data-save]", drafts)) showDrafts([draft]);
+      else {
+        $(".drafts-foot", drafts).insertAdjacentHTML("beforebegin", card(draft));
+        updateDraftCount();
+      }
+      const last = $(".drafts-foot", drafts).previousElementSibling;
+      showJobBody(last, fragment);
+      last.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    panel.addEventListener("beforeinput", (event) => {
+      if (event.target.matches("[data-rich-paste]")) event.preventDefault();
+    });
+
+    function updateDraftCount() {
+      const count = drafts.querySelectorAll(".job-edit").length;
+      if (!count) { drafts.innerHTML = ""; editingId = null; }
+      else if (!editingId) {
+        $(".drafts-head .count", drafts).textContent = count + "개";
+        $("[data-save]", drafts).textContent = count + "개 모두 저장";
       }
     }
 
@@ -898,22 +1070,34 @@
       }
     });
     drafts.addEventListener("click", async (e) => {
+      if (saving) return;
       const fb = e.target.closest("[data-fill]");
       if (fb) return fillFromLink(fb.closest(".job-edit"));
       if (e.target.closest("[data-drop]")) {
         e.target.closest(".job-edit").remove();
-        const left = drafts.querySelectorAll(".job-edit").length;
-        if (!left) drafts.innerHTML = "";
-        else { const b = $("[data-save]", drafts); if (!editingId) b.textContent = `${left}개 모두 저장`; }
+        updateDraftCount();
       }
+      const removeBody = e.target.closest("[data-remove-body]");
+      if (removeBody) showJobBody(removeBody.closest(".job-edit"), null, true);
       if (e.target.closest("[data-cancel-drafts]")) { drafts.innerHTML = ""; editingId = null; }
       const sv = e.target.closest("[data-save]");
       if (sv) {
         const cards = [...drafts.querySelectorAll(".job-edit")];
-        const recs = cards.map(readCard);
+        if (cards.some((c) => c.querySelector("[data-fill]:disabled"))) {
+          return toast("링크 읽기가 끝난 뒤 저장해 주세요.", true);
+        }
+        let recs;
+        try { recs = cards.map(readCard); }
+        catch (err) { return toast(err.message, true); }
+        for (const rec of recs) {
+          if (rec.link && !safeJobLink(rec.link)) return toast("공고 링크는 http 또는 https 주소를 넣어 주세요.", true);
+          rec.link = work24PostingLink(rec.link) || safeJobLink(rec.link) || null;
+        }
         const bad = recs.findIndex((r) => !r.company || !r.role);
         if (bad >= 0) return toast(`${bad + 1}번째 공고의 기업명·직무를 적어 주세요.`, true);
+        saving = true;
         sv.disabled = true;
+        drafts.inert = true;
         try {
           const res = editingId
             ? await db.from("jobs").update(recs[0]).eq("id", editingId)
@@ -924,18 +1108,23 @@
           $("[data-paste]", panel).value = "";
           load();
         } catch (err) {
-          if (/duty/.test(String(err && err.message)) && /column|schema/i.test(String(err.message))) toast("DB 업데이트가 필요해요: supabase/migrations/007_jobs_duty.sql 을 실행해 주세요.", true);
+          if (/body_html/.test(String(err?.message)) && /column|schema/i.test(String(err.message))) toast("공고 본문 저장에는 008_jobs_body_html.sql이 필요해요.", true);
+          else if (/duty/.test(String(err && err.message)) && /column|schema/i.test(String(err.message))) toast("DB 업데이트가 필요해요: supabase/migrations/007_jobs_duty.sql 을 실행해 주세요.", true);
           else if (/note/.test(String(err && err.message)) && /column|schema/i.test(String(err.message))) toast("DB 업데이트가 필요해요: supabase/migrations/006_jobs_note.sql 을 실행해 주세요.", true);
           else if (/jobs/.test(String(err && err.message)) && /relation|schema|find|exist/i.test(String(err.message))) toast("DB 준비가 필요해요: supabase/migrations/005_jobs.sql 을 실행해 주세요.", true);
           else fail(err);
-        } finally { sv.disabled = false; }
+        } finally {
+          saving = false;
+          sv.disabled = false;
+          drafts.inert = false;
+        }
       }
     });
 
     $("[data-read]", panel).addEventListener("click", () => {
       const text = $("[data-paste]", panel).value;
-      const got = parseJobText(text).map((j) => Object.assign(j, { _src: j._linkOnly ? "링크만 붙여넣음 · 잡코리아면 자동으로 읽어요" : `${j.company}/${j.role}…` }));
-      if (!got.length) return toast("읽을 수 있는 공고가 없어요. '기업명/직무/...'처럼 / 로 나눠 주세요.", true);
+      const got = parseJobText(text).map((j) => Object.assign(j, { _src: j._linkOnly ? "링크만 붙여넣음 · 공고 정보를 읽을 수 있는지 확인해요" : j._source ? j._source + " 공고 요약" : `${j.company}/${j.role}…` }));
+      if (!got.length) return toast("기업명과 공고명을 항목명과 함께 적거나, ‘기업명/직무/…’ 형식으로 붙여넣어 주세요.", true);
       showDrafts(got);
     });
     $("[data-blank]", panel).addEventListener("click", () => showDrafts([{ employment: "정규직", recommend: true }]));
@@ -947,8 +1136,9 @@
     panel.append(dl);
 
     const dtext = (j) => {
-      if (j.rolling || !j.deadline) return "상시";
-      const n = Math.round((new Date(j.deadline + "T00:00:00") - today()) / 864e5);
+      if (j.rolling) return "상시";
+      if (!validJobDate(j.deadline)) return "마감 미정";
+      const n = (Date.parse(j.deadline) - Date.parse(jobToday())) / 864e5;
       return n < 0 ? "마감" : n === 0 ? "오늘" : `D-${n}`;
     };
     function render() {

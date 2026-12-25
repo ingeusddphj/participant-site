@@ -1,0 +1,12 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Local import parser test</title>
+<script src="../assets/jobparse.js"></script>
+<textarea id="input" style="width:90%;height:12em"></textarea>
+<button id="run">Parse</button>
+<pre id="out"></pre>
+<script>
+document.getElementById("run").onclick = () => {
+  document.getElementById("out").textContent = JSON.stringify(window.parseJobText(document.getElementById("input").value), null, 2);
+};
+</script>

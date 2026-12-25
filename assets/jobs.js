@@ -3,8 +3,7 @@
 (function () {
   const DAY = 864e5;
   const CLOSED_DAYS = 30; // 마감 후 이 기간 동안은 '최근 마감된 공고'로 흐리게 보여 줌
-  const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
-  const dleft = (j) => (j.rolling || !j.deadline ? null : Math.round((new Date(j.deadline + "T00:00:00") - startOfToday()) / DAY));
+  const dleft = (j) => j.rolling || !validJobDate(j.deadline) ? null : (Date.parse(j.deadline) - Date.parse(jobToday())) / DAY;
   const isNew = (j) => j.created_at && Date.now() - new Date(j.created_at).getTime() < 3 * DAY;
   const empText = (j) => `${j.employment || "정규직"}${j.months ? " " + j.months + "개월" : ""}`;
   const empKind = (j) => ({ 정규직: "full", 계약직: "contract", 인턴: "intern" }[j.employment] || "etc");
@@ -13,7 +12,7 @@
   function dBadge(j, closed) {
     if (closed) return `<span class="dday is-closed">마감</span>`;
     const n = dleft(j);
-    if (n === null) return `<span class="dday is-rolling">상시</span>`;
+    if (n === null) return `<span class="dday is-rolling">${j.rolling ? "상시" : "미정"}</span>`;
     if (n === 0) return `<span class="dday is-urgent is-today">오늘<br>마감</span>`;
     return `<span class="dday${n <= 3 ? " is-urgent" : ""}"><small>D-</small>${n}</span>`;
   }
@@ -22,14 +21,15 @@
   // 개인정보(이름·연락처)는 구글폼(상담사 구글 계정)에만 쌓이고 이 사이트 DB에는 저장되지 않음
   function recFormUrl(j) {
     const raw = window.SITE && window.SITE.extra && window.SITE.extra.recommend_form;
-    if (!raw) return "";
+    const link = safeJobLink(raw);
+    if (!link) return "";
     try {
-      const u = new URL(raw);
+      const u = new URL(link);
       const key = [...u.searchParams.keys()].find((k) => /^entry\.\d+$/.test(k));
       if (key) u.searchParams.set(key, `${j.company} · ${j.role}`);
       if (!u.searchParams.has("usp")) u.searchParams.set("usp", "pp_url");
       return u.href;
-    } catch (_) { return raw; }
+    } catch (_) { return ""; }
   }
   function openRecAsk(j) {
     const url = recFormUrl(j);
@@ -83,7 +83,10 @@
       return x - y;
     };
 
-    const row = (j, i, closed) => `<details class="fold job${closed ? " is-closed" : ""}" data-i="${i}">
+    const row = (j, i, closed) => {
+      const work24 = work24PostingLink(j.link);
+      const link = work24 || safeJobLink(j.link);
+      return `<details class="fold job${closed ? " is-closed" : ""}" data-i="${i}">
       <summary>
         ${dBadge(j, closed)}
         <span class="body">
@@ -104,27 +107,30 @@
           <div><dt>지역</dt><dd>${esc(j.region || "-")}</dd></div>
           ${j.etc ? `<div class="wide"><dt>자격요건</dt><dd>${esc(j.etc)}</dd></div>` : ""}
           ${j.salary ? `<div><dt>급여</dt><dd>${esc(j.salary)}</dd></div>` : ""}
-          <div><dt>마감</dt><dd>${j.rolling || !j.deadline ? "채용 시 마감" : esc(fmt(j.deadline))}</dd></div>
+          <div><dt>마감</dt><dd>${j.rolling ? "채용 시 마감" : validJobDate(j.deadline) ? esc(fmt(j.deadline)) : "미정"}</dd></div>
         </dl>
+        ${j.body_html ? '<section class="job-rich-body" data-job-body hidden aria-label="공고 본문"></section>' : ""}
         ${closed ? `<p class="closed-note">${ico("calendar-days")}<span>마감된 공고예요. 비슷한 공고가 궁금하면 상담사에게 물어봐 주세요.</span></p>` : ""}
         ${!closed && j.recommend ? `<p class="rec-note">${ico("heart-handshake")}<span><b>인재추천 가능 공고예요.</b> 지원하고 싶으시면 상담사에게 말씀해주세요. 추천서를 준비해 드려요.</span></p>` : ""}
-        ${closed ? "" : `<div class="job-actions">
-          ${j.link ? `<a class="btn btn-dark" href="${esc(j.link)}" target="_blank" rel="noopener">원문 공고 보기${ico("arrow-up-right")}</a>` : ""}
-          ${j.recommend ? `<button class="btn" type="button" data-rec-ask="${i}">${ico("heart-handshake")}인재추천 희망</button>` : ""}
+        ${closed && !work24 ? "" : `<div class="job-actions">
+          ${link ? `<a class="btn btn-dark" href="${esc(link)}" target="_blank" rel="noopener noreferrer">${work24 ? "고용24 채용정보 보기" : "원문 공고 보기"}${ico("arrow-up-right")}</a>` : ""}
+          ${!closed && j.recommend ? `<button class="btn" type="button" data-rec-ask="${i}">${ico("heart-handshake")}인재추천 희망</button>` : ""}
         </div>`}
+        ${work24 ? `<p class="hint">정보 출처 <img src="https://m.work24.go.kr/cm/static/images/h1_ci.png" alt="고용24" width="66" loading="lazy" referrerpolicy="no-referrer"> · 고용노동부 고용24 제공, 무단 복제 및 배포 금지</p>` : ""}
       </div>
     </details>`;
+    };
 
     const chip = (group, val, label = val) => {
       const on = group === "cat" ? state.cat === val : state[group].has(val);
       return `<button type="button" class="fchip" data-g="${group}" data-v="${esc(val)}" aria-pressed="${on}">${esc(label)}</button>`;
     };
 
-    let shown = [];
+    let shown = [], closedShown = [];
     function draw() {
       const base = live();
       shown = base.filter(match).sort(sort);
-      const closedShown = state.soon || state.fresh || state.rec ? [] : recentlyClosed().filter(match).sort((a, b) => dleft(b) - dleft(a));
+      closedShown = state.soon || state.fresh || state.rec ? [] : recentlyClosed().filter(match).sort((a, b) => dleft(b) - dleft(a));
       const prev = box.querySelector(".closed-wrap");
       const closedOpen = prev ? prev.open : false;
       const cats = [...new Set(base.map((j) => j.category).filter(Boolean))];
@@ -170,6 +176,19 @@
         draw();
       }
     });
+    box.addEventListener("toggle", (event) => {
+      const row = event.target;
+      if (!row.matches("details.job[open]")) return;
+      const body = row.querySelector("[data-job-body]");
+      if (!body?.hidden) return;
+      const owners = row.classList.contains("is-closed") ? closedShown : shown;
+      const job = owners[Number(row.dataset.i)];
+      if (!job) return;
+      try {
+        const fragment = jobBodyFragment(job.body_html, job.link);
+        if (fragment) { body.replaceChildren(fragment); body.hidden = false; }
+      } catch (_) { /* 자료가 너무 크면 요약과 원문 링크만 표시한다. */ }
+    }, true);
     let timer;
     box.addEventListener("input", (e) => {
       if (e.target.name !== "q") return;

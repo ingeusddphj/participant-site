@@ -16,3 +16,7 @@
    - anon public 키 (또는 `sb_publishable_`로 시작하는 키)
    - ⚠️ `service_role` / `secret` 키는 절대 넣지 않기
 7. 배포 후 `https://ingeusddphj.github.io/participant-site/admin.html` 에서 로그인
+
+## 채용공고 가져오기
+
+[공고 붙여넣기와 고용24 연결](docs/job-import.md)에서 지원 형식, 서버 키 설정, 테스트 방법을 확인하세요.
